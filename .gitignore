@@ -1,0 +1,12 @@
+# Secrets & keys
+*.pem
+*.key
+id_*
+.env
+*.secret
+
+# Local logs & caches
+*.log
+__pycache__/
+.venv/
+*.gguf
