@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you reference this benchmark or deployment methodology, please cite it using the metadata below."
+title: "Distributed LLM Inference Over Commodity Cloud GPUs via llama.cpp RPC"
+type: software
+authors:
+  - alias: "antonio-bertholdo"
+repository-code: "https://github.com/antonio-bertholdo/azure-t4-rpc-cluster"
+url: "https://github.com/antonio-bertholdo/azure-t4-rpc-cluster"
+license: MIT
+date-released: "2026-12-01"
+keywords:
+  - llama.cpp
+  - distributed-inference
+  - ggml-rpc
+  - mixture-of-experts
+  - azure
+  - cuda
