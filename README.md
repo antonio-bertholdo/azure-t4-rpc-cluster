@@ -159,6 +159,16 @@ az group delete -n rg-llama-cluster --yes --no-wait
 
 ---
 
+## Attribution
+
+This repository contains only deployment scripts and benchmark records; no model weights or upstream binaries are redistributed. The experiments reported here rely on:
+
+* **Base model:** [Qwen/Qwen3.8-Flash-Next](https://huggingface.co/Qwen/Qwen3.8-Flash-Next) by the Qwen Team (Alibaba Cloud), subject to its upstream model license.
+* **Quantized GGUF artifact:** [orcarouter/Qwen3.8-Flash-Next-Uncensored-GGUF](https://huggingface.co/orcarouter/Qwen3.8-Flash-Next-Uncensored-GGUF) (`IQ4_XS`, 3 shards), published under Apache-2.0.
+* **Inference engine:** [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) (`ggml` v1.1.1, commit `94be107`), licensed under MIT.
+
+---
+
 ## Citation
 
 ```bibtex
