@@ -72,3 +72,25 @@ Measured during active 128K-configured serving (`ping -c 10 -i 0.1` from `10.0.0
 * **Two concurrent active slots (`slot 0` + `slot 1`):**
   * `slot 0` (`1,908` prompt / `248` gen): `39.48 tok/s` prefill, **`5.79 tok/s`** decode (`172.82 ms/tok`)
   * `slot 1` (`8,143` prompt / `243` gen): `121.75 tok/s` prefill, `11.93 tok/s` decode (partially non-overlapping window)
+
+---
+
+## 5. Controlled Optimization Study: Pipeline Reduction (`8× → 6×`) & Local MTP Speculative Decoding
+
+To evaluate whether reducing Ethernet pipeline hops and amortizing per-token network round-trips improves single-stream throughput **without reducing context (`-c 131072`)**, we ran a deterministic benchmark (`temperature=0.0`, `seed=42`, `max_tokens=256`, identical short `51`-token and medium `5,188`-token coding prompts) across four configurations on the same `centralus` cluster:
+
+* **Draft model:** `Qwen3.8-Flash-Next-Uncensored-MTP-draft.gguf` (`3.9 GiB`), pinned **100% locally on `llama-node-0` (`CUDA0`)** via `--spec-type draft-mtp --spec-draft-device CUDA0 --spec-draft-ngl 999 --spec-draft-n-max 3` so draft generation incurs zero RPC hops.
+* **VRAM balance for `6× T4 + MTP`:** Because `77.10 GiB` (target + 128K `Q8_0` KV) + `3.82 GiB` (draft) fits inside `6 × 15.55 GiB` (`93.3 GiB` usable), `--tensor-split 9,14,14,14,14,14` reserves headroom on `CUDA0` (`15,655 / 16,384 MiB` used, `0` graph reallocations).
+
+| Configuration | Active GPUs | Est. Cost/h | Short Decode (`51 → 256`) | Medium Prefill (`5,188 tok`) | Medium Decode (`5,188 → 256`) | End-to-End 5.2K Task | Draft Acceptance (Short / Med) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **1. `8× T4` Baseline** (no draft) | 8× T4 (128 GiB) | ~\$4.16 | `15.36 tok/s` (`64.9 ms/tok`) | `225.25 tok/s` (`23.03 s`) | `14.42 tok/s` (`69.4 ms/tok`) | `40.91 s` | — |
+| **2. `8× T4` + Local `MTP-draft`** | 8× T4 (128 GiB) | ~\$4.16 | **`19.46 tok/s`** (`+26.7%`) | `197.22 tok/s` (`26.31 s`) | `17.25 tok/s` (`+19.6%`) | `41.36 s` | `67.5%` / `56.4%` |
+| **3. `6× T4` No Draft** | 6× T4 (96 GiB) | ~\$3.12 (`-25%`) | `16.63 tok/s` (`+8.3%`) | **`305.88 tok/s`** (`+35.8%`) | `15.69 tok/s` (`+8.8%`) | `33.39 s` (`-18.4%`) | — |
+| **4. `6× T4` + Local `MTP-draft`** | **6× T4 (96 GiB)** | **~\$3.12 (`-25%`)** | **`18.67 tok/s`** (`+21.5%`) | **`287.02 tok/s`** (`+27.4%`) | **`21.55 tok/s` (`+49.4%`)** | **`30.13 s` (`-26.4%`)** | `54.5%` / **`66.3%`** (`mean len 2.99`) |
+
+### Key Engineering Findings
+
+1. **Fewer GPUs Can Be Faster Over Ethernet:** Dropping from 8× to 6× T4 removes 25% of sequential RPC pipeline hops, increasing 5.2K prompt prefill by **+35.8%** (`225.25 → 305.88 tok/s`) and decode by **+8.3–8.8%**, while cutting hourly cloud cost by **25%**.
+2. **Local Speculative Decoding Directly Targets the Ethernet Bottleneck:** Running the 3.9 GiB MTP drafter locally on `CUDA0` costs zero network round-trips per draft token and verifies up to 3 candidate tokens in a single pipeline traversal (`mean len ≈ 2.99–3.02`), pushing peak sustained 3-second decode to **`25.60 tok/s`** and average 5.2K decode to **`21.55 tok/s`** (**+49.4%** over the 8-node baseline).
+3. **Zero Context Compromise:** Full `131,072`-token `Q8_0` KV context is preserved on 6× T4 with `--tensor-split 9,14,14,14,14,14` and `--slot-save-path` enabled for warm KV persistence.

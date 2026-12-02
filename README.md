@@ -87,6 +87,21 @@ All measurements were recorded live on `centralus` across the 8-node cluster (`-
 
 Per-token decode latency grows linearly with context depth ($\approx 63.3\text{ ms} + 0.79\text{ ms/1K tokens}$): the constant $63.3\text{ ms}$ term reflects sequential pipeline-parallel RPC round-trips plus 6B active MoE compute, while the shallow $0.79\text{ ms/1K}$ slope reflects `Q8_0` Flash Attention KV reads distributed across the eight Turing GPUs.
 
+### Optimization Study: Fewer Hops (`8× → 6× T4`) + Local MTP Speculative Decoding
+
+Because inter-node Ethernet hops dominate single-slot latency, we benchmarked two targeted optimizations on the exact same `centralus` cluster (`temperature=0.0`, `seed=42`, full `-c 131072` preserved): **(1)** shrinking the pipeline from 8 to 6 T4s (96 GiB) to eliminate 25% of RPC hops and VM cost, and **(2)** pinning the `3.9 GiB` `Qwen3.8-Flash-Next-Uncensored-MTP-draft.gguf` drafter **100% locally on `CUDA0`** (`--spec-type draft-mtp --spec-draft-device CUDA0 --spec-draft-n-max 3 --tensor-split 9,14,14,14,14,14`).
+
+![Before and After Optimization Study](assets/optimization_before_after.svg)
+
+| Configuration | Active GPUs | Est. Cost/h | Short Decode (`51 → 256`) | Medium Prefill (`5.2K tok`) | Medium Decode (`5.2K → 256`) | End-to-End 5.2K Task |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`8× T4` Baseline** (no draft) | 8× T4 (128 GiB) | ~\$4.16 | `15.36 tok/s` | `225.25 tok/s` | `14.42 tok/s` | `40.91 s` |
+| **`8× T4` + Local `MTP-draft`** | 8× T4 (128 GiB) | ~\$4.16 | **`19.46 tok/s`** (`+26.7%`) | `197.22 tok/s` | `17.25 tok/s` (`+19.6%`) | `41.36 s` |
+| **`6× T4` No Draft** | 6× T4 (96 GiB) | ~\$3.12 (`-25%`) | `16.63 tok/s` (`+8.3%`) | **`305.88 tok/s`** (`+35.8%`) | `15.69 tok/s` (`+8.8%`) | `33.39 s` |
+| **`6× T4` + Local `MTP-draft`** | **6× T4 (96 GiB)** | **~\$3.12 (`-25%`)** | **`18.67 tok/s`** (`+21.5%`) | **`287.02 tok/s`** (`+27.4%`) | **`21.55 tok/s` (`+49.4%`)** | **`30.13 s` (`-26.4%`)** |
+
+Combining `6× T4` with a local `CUDA0` MTP drafter delivers **+49.4% higher decode throughput** (`14.42 → 21.55 tok/s`, peaking at **`25.60 tok/s`**), **+27.4% faster prefill**, and **25% lower hourly cloud cost** with zero reduction in the 128K context window.
+
 ---
 
 ## 3. Trade-Offs and Limitations
